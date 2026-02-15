@@ -1,0 +1,5 @@
+api-version: ${paper.version}
+name: HideAndSeek
+main: fun.kaituo.hideandseek.HideAndSeek
+version: ${project.version}
+depend: [ GameUtils, ProtocolLib ]
