@@ -496,7 +496,6 @@ public class RunningState implements GameState, Listener {
             if (item.equals(HideAndSeekGame.tauntItem) && game.getHiders().contains(player)) {
                 // hiders taunt
                 world.spawnEntity(player.getLocation(), EntityType.FIREWORK_ROCKET);
-                new ParticleBuilder(Particle.NOTE).location(player.getEyeLocation()).count(1).receivers(game.getPlayers()).force(true).spawn();
                 BlockDisplay fakeBlockDisplay = getFakeBlockDisplay(player.getUniqueId());
                 if (fakeBlockDisplay != null) {
                     fakeBlockDisplay.setGlowing(true);
