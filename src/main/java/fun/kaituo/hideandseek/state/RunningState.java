@@ -34,10 +34,7 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scoreboard.Objective;
 import org.bukkit.scoreboard.Score;
-import org.bukkit.util.BoundingBox;
-import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Transformation;
-import org.bukkit.util.Vector;
 import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
 
@@ -74,6 +71,7 @@ public class RunningState implements GameState, Listener {
             addPlayer(p);
         }
         game.getProtocolManager().addPacketListener(game.getEquipmentPacketListener()); // hiders fully invisible
+        game.getProtocolManager().addPacketListener(game.getPlayerSwingArmPacketListener());
         Bukkit.getPluginManager().registerEvents(this, game);
         game.clearMainObjective();
         game.setMainObjectiveDisplay(HideAndSeekGame.MainObjectiveDisplay.PREPARE);
@@ -140,12 +138,6 @@ public class RunningState implements GameState, Listener {
                 recruitSeeker(promoted);
             }
         }, 120 * 20L).getTaskId());
-
-        taskIds.add(Bukkit.getScheduler().runTaskLater(game, () -> {
-            for (Player player : game.getHiders()) {
-                player.getInventory().addItem(HideAndSeekGame.revengeSwordItem);
-            }
-        }, 180 * 20L).getTaskId());
     }
 
     @Override
@@ -254,6 +246,7 @@ public class RunningState implements GameState, Listener {
         game.clearTeams();
         game.clearPlayerMaps();
         game.getProtocolManager().removePacketListener(game.getEquipmentPacketListener());
+        game.getProtocolManager().removePacketListener(game.getPlayerSwingArmPacketListener());
         game.getKillCountMap().clear();
         Bukkit.getScheduler().runTaskLater(game, () -> {
             for (Player p : game.getPlayers()) {
@@ -346,6 +339,9 @@ public class RunningState implements GameState, Listener {
             if (stamina < 0) stamina = 0;
             p.setExp(stamina / 20.01F);
             p.setLevel(stamina);
+            p.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, PotionEffect.INFINITE_DURATION, 1, false, false, false));
+            p.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, PotionEffect.INFINITE_DURATION, 0, false, false, false));
+            p.addPotionEffect(new PotionEffect(PotionEffectType.SATURATION, PotionEffect.INFINITE_DURATION, 4, false, false, false));
         }
         if (game.getHiders().isEmpty() || catchTimeCountdown.get() == 0) {
             game.setState(game.getIdleState());
@@ -484,7 +480,7 @@ public class RunningState implements GameState, Listener {
     @EventHandler
     public void onPlayerInteract(PlayerInteractEvent event) {
         if (event.getAction().isLeftClick()) {
-            // seeker attack logic (because hiders are, well, hidden!)
+            // seeker stamina logic
             Player seeker = event.getPlayer();
             if (!game.getSeekers().contains(seeker)) return;
             if (event.getAction() == Action.LEFT_CLICK_BLOCK && graceCountdown.get() <= 0) {
@@ -493,49 +489,13 @@ public class RunningState implements GameState, Listener {
                         game.getSeekerStaminaMap().getOrDefault(seeker.getUniqueId(), 1) - 1
                 );
             }
-            Location seekerEyeLoc = seeker.getEyeLocation();
-            org.bukkit.util.Vector rayTraceStart = seekerEyeLoc.toVector();
-            Vector rayTraceDirection = seekerEyeLoc.getDirection();
-            Player target = null;
-            for (Player hider : game.getHiders()) {
-                BoundingBox toBeChecked = hider.getBoundingBox();
-                RayTraceResult result = toBeChecked.rayTrace(rayTraceStart, rayTraceDirection, 3.0);
-                if (result != null) {
-                    target = hider;
-                    break;
-                }
-                HiderData hiderData = game.getHiderDataMap().get(hider.getUniqueId());
-                if (hiderData.disguised) {
-                    Location blockLoc = hider.getLocation().toBlockLocation();
-                    toBeChecked = new BoundingBox(
-                            blockLoc.x() - 0.00125, blockLoc.y() - 0.00125, blockLoc.z() - 0.00125,
-                            blockLoc.x() + 1.00125, blockLoc.y() + 1.00125, blockLoc.z() + 1.00125
-                    );
-                } else {
-                    BlockDisplay fbd = getFakeBlockDisplay(hider.getUniqueId());
-                    if (fbd != null) {
-                        toBeChecked = new BoundingBox(
-                                fbd.getX(), fbd.getY(), fbd.getZ(),
-                                fbd.getX() + 1, fbd.getY() + 1, fbd.getZ() + 1
-                        );
-                    } else continue;
-                }
-                result = toBeChecked.rayTrace(rayTraceStart, rayTraceDirection, 3.0);
-                if (result != null) {
-                    target = hider;
-                    break;
-                }
-            }
-            if (target == null) return;
-            event.setCancelled(true);
-            seeker.attack(target);
         } else if (event.getAction().isRightClick()) {
             // various props
             Player player = event.getPlayer();
             ItemStack item = player.getInventory().getItemInMainHand();
             if (item.equals(HideAndSeekGame.tauntItem) && game.getHiders().contains(player)) {
                 // hiders taunt
-                world.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 0.4F, 1.0F);
+                world.spawnEntity(player.getLocation(), EntityType.FIREWORK_ROCKET);
                 new ParticleBuilder(Particle.NOTE).location(player.getEyeLocation()).count(1).receivers(game.getPlayers()).force(true).spawn();
                 BlockDisplay fakeBlockDisplay = getFakeBlockDisplay(player.getUniqueId());
                 if (fakeBlockDisplay != null) {

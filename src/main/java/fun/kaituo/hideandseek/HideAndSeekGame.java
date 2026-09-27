@@ -16,8 +16,10 @@ import fun.kaituo.hideandseek.util.RejoinData;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Statistic;
+import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Listener;
@@ -25,6 +27,9 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.scoreboard.*;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
 
 import java.util.*;
 import java.util.function.Consumer;
@@ -35,6 +40,7 @@ public abstract class HideAndSeekGame extends Game implements Listener {
 
     private ProtocolManager protocolManager;
     private PacketListener equipmentPacketListener;
+    private PacketListener playerSwingArmPacketListener;
 
     public ProtocolManager getProtocolManager() {
         return protocolManager;
@@ -42,6 +48,10 @@ public abstract class HideAndSeekGame extends Game implements Listener {
 
     public PacketListener getEquipmentPacketListener() {
         return equipmentPacketListener;
+    }
+
+    public PacketListener getPlayerSwingArmPacketListener() {
+        return playerSwingArmPacketListener;
     }
 
     private int gameTimeMinutes = 3;
@@ -128,17 +138,6 @@ public abstract class HideAndSeekGame extends Game implements Listener {
                                 Component.text(SOUND_COOLDOWN_SECONDS),
                                 Component.text("秒")
                         ).color(DARK_PURPLE)
-                )
-        );
-    });
-
-    public static final ItemStack revengeSwordItem = createItem(Material.WOODEN_SWORD, m -> {
-        ((Damageable) m).setDamage(49);
-        m.displayName(Component.text("复仇之剑", RED));
-        m.lore(
-                Arrays.asList(
-                        Component.text("向搜寻者复仇吧！", DARK_PURPLE),
-                        Component.text("提示：搜寻者死亡后会被牵制3秒", DARK_PURPLE)
                 )
         );
     });
@@ -257,6 +256,58 @@ public abstract class HideAndSeekGame extends Game implements Listener {
                     }
                     return equipments;
                 });
+            }
+        };
+        playerSwingArmPacketListener = new PacketAdapter(
+                this,
+                ListenerPriority.HIGHEST,
+                PacketType.Play.Client.ARM_ANIMATION
+        ) {
+            @Override
+            public void onPacketReceiving(PacketEvent event) {
+                if (state == getIdleState()) return;
+                PacketContainer packet = event.getPacket();
+                Player seeker = event.getPlayer();
+                if (!getSeekers().contains(seeker)) return;
+                if (packet.getIntegers().read(0) != 0) return;
+                // seeker attack logic (because hiders are, well, hidden!)
+                if (!getSeekers().contains(seeker)) return;
+                Location seekerEyeLoc = seeker.getEyeLocation();
+                org.bukkit.util.Vector rayTraceStart = seekerEyeLoc.toVector();
+                Vector rayTraceDirection = seekerEyeLoc.getDirection();
+                Player target = null;
+                for (Player hider : getHiders()) {
+                    BoundingBox toBeChecked = hider.getBoundingBox();
+                    RayTraceResult result = toBeChecked.rayTrace(rayTraceStart, rayTraceDirection, 3.0);
+                    if (result != null) {
+                        target = hider;
+                        break;
+                    }
+                    HiderData hiderData = getHiderDataMap().get(hider.getUniqueId());
+                    if (hiderData.disguised) {
+                        Location blockLoc = hider.getLocation().toBlockLocation();
+                        toBeChecked = new BoundingBox(
+                                blockLoc.x() - 0.00125, blockLoc.y() - 0.00125, blockLoc.z() - 0.00125,
+                                blockLoc.x() + 1.00125, blockLoc.y() + 1.00125, blockLoc.z() + 1.00125
+                        );
+                    } else {
+                        Entity e = Bukkit.getEntity(hiderData.fakeBlockDisplayId);
+                        if (e instanceof BlockDisplay fbd){
+                            toBeChecked = new BoundingBox(
+                                    fbd.getX(), fbd.getY(), fbd.getZ(),
+                                    fbd.getX() + 1, fbd.getY() + 1, fbd.getZ() + 1
+                            );
+                        } else continue;
+                    }
+                    result = toBeChecked.rayTrace(rayTraceStart, rayTraceDirection, 3.0);
+                    if (result != null) {
+                        target = hider;
+                        break;
+                    }
+                }
+                if (target == null) return;
+                event.setCancelled(true);
+                seeker.attack(target);
             }
         };
 

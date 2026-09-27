@@ -26,10 +26,7 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scoreboard.Objective;
 
-import java.util.HashSet;
-import java.util.Objects;
-import java.util.Random;
-import java.util.Set;
+import java.util.*;
 
 public class IdleState implements GameState, Listener {
 
@@ -121,16 +118,19 @@ public class IdleState implements GameState, Listener {
                 return;
             }
 
-            // select a random player to be seeker
-            Set<Player> players = game.getPlayers();
-            int index = new Random().nextInt(players.size());
-            Player[] playerArray = players.toArray(new Player[0]);
-            Player seeker = playerArray[index];
-            game.selectCharacter(seeker, GameCharacter.SEEKER);
-            seeker.sendMessage(Component.text("你是搜寻者！", NamedTextColor.GOLD));
-            for (Player p : players) {
-                if (!p.equals(seeker)) {
-                    p.sendMessage(Component.text(seeker.getName() + " 被选为搜寻者！", NamedTextColor.GREEN));
+            // select 20% random player to be seeker
+            List<Player> playerList = new ArrayList<>(game.getPlayers());
+            Random random = new Random();
+            final int seekerCount = (int) Math.ceil(playerList.size() * 0.2);
+            for (int i = 0; i < seekerCount; i++) {
+                int index = random.nextInt(playerList.size());
+                Player seeker = playerList.remove(index);
+                game.selectCharacter(seeker, GameCharacter.SEEKER);
+                seeker.sendMessage(Component.text("你是搜寻者！", NamedTextColor.GOLD));
+                for (Player p : game.getPlayers()) {
+                    if (!p.equals(seeker)) {
+                        p.sendMessage(Component.text(seeker.getName() + " 被选为搜寻者！", NamedTextColor.GREEN));
+                    }
                 }
             }
             for (Player player : game.getPlayers()) {
